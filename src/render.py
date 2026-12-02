@@ -10,6 +10,7 @@ Each frame: shot → scene surface (identity transform, so cached sprites blit 1
 transition) → bloom, grade, vignette, grain → HUD (label pill, question plate, captions).
 """
 import argparse
+import glob
 import math
 import os
 import subprocess
@@ -41,6 +42,8 @@ DITHER = dither_image()
 NAME = episode.NAME
 ZIP_LIMIT = 49.0e6  # bytes; the chat accepts files up to 50 MB
 SIZE_LIMIT = getattr(episode, "SIZE_LIMIT", None)  # an episode too long for the zip is delivered as a video under this size
+CRF = getattr(episode, "CRF", 18)
+CHUNK = FPS * 20  # frames per piece of the picture: an interrupted render loses at most this much per worker
 
 
 def _matrix(sat=1.0, con=1.0, gain=(1, 1, 1), lift=(0, 0, 0)):
@@ -269,7 +272,7 @@ def frame_bytes(surface, f):
 def render_range(f0, f1, out):
     surface = skia.Surface(W, H)
     ff = subprocess.Popen(["ffmpeg", "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "rgba", "-s", f"{W}x{H}", "-r", str(FPS),
-                           "-i", "-", "-c:v", "libx264", "-preset", "fast", "-crf", "18", "-maxrate", "7500k", "-bufsize", "15M",
+                           "-i", "-", "-c:v", "libx264", "-preset", "fast", "-crf", str(CRF), "-maxrate", "7500k", "-bufsize", "15M",
                            "-g", str(FPS * 2), "-pix_fmt", "yuv420p", "-threads", "1", out], stdin=subprocess.PIPE)
     t0 = time.time()
     for f in range(f0, f1):
@@ -279,6 +282,16 @@ def render_range(f0, f1, out):
     ff.stdin.close()
     if ff.wait() != 0:
         sys.exit("ffmpeg failed")
+
+
+def render_chunks(k, n, total, parts):
+    """Worker k of n: render every n-th piece that is not finished yet. A piece appears under its name only when complete."""
+    for i, out in enumerate(parts):
+        if i % n != k or os.path.exists(out):
+            continue
+        tmp = out[:-4] + ".part.mp4"
+        render_range(i * CHUNK, min((i + 1) * CHUNK, total), tmp)
+        os.replace(tmp, out)
 
 
 def still(t, path, scale=1.0, film=False):
@@ -295,6 +308,8 @@ def still(t, path, scale=1.0, film=False):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--range", nargs=3, metavar=("F0", "F1", "OUT"))
+    ap.add_argument("--chunks", nargs=2, type=int, metavar=("K", "N"), help="worker K of N (started by the full render)")
+    ap.add_argument("--resume", action="store_true", help="keep the pieces an interrupted render already finished")
     ap.add_argument("--still")
     ap.add_argument("--sheet")
     ap.add_argument("--at", type=float, default=0.72, help="where inside each shot the sheet still is taken")
@@ -339,12 +354,20 @@ def main():
         return
     adbreak.prepare()
     n = int(round(adbreak.total() * FPS))
-    cuts = [n * k // a.workers for k in range(a.workers + 1)]
-    parts = [os.path.join(build, f"part{k}.mp4") for k in range(a.workers)]
+    cdir = os.path.join(build, "chunks")
+    parts = [os.path.join(cdir, f"c{i:04d}.mp4") for i in range(math.ceil(n / CHUNK))]
+    if a.chunks:
+        return render_chunks(a.chunks[0], a.chunks[1], n, parts)
     if not a.mux:
-        procs = [subprocess.Popen([sys.executable, __file__, "--range", str(cuts[k]), str(cuts[k + 1]), parts[k]]) for k in range(a.workers)]
-        if any(p.wait() for p in procs):
+        if not a.resume:  # a fresh render must not pick up pieces of an older cut
+            for p in glob.glob(os.path.join(cdir, "*.mp4")):
+                os.remove(p)
+        os.makedirs(cdir, exist_ok=True)
+        procs = [subprocess.Popen([sys.executable, __file__, "--chunks", str(k), str(a.workers)]) for k in range(a.workers)]
+        if any([p.wait() for p in procs]):
             sys.exit("render worker failed")
+    if not all(os.path.exists(p) for p in parts):
+        sys.exit("some pieces of the picture are missing: run the render again with --resume")
     lst = os.path.join(build, "parts.txt")
     open(lst, "w").write("".join(f"file '{p}'\n" for p in parts))
     out_dir = os.path.join(ROOT, "out")
@@ -378,7 +401,7 @@ def deliver(hq, out_dir, build):
                   "-maxrate", f"{vkbps * 3}k", "-bufsize", f"{vkbps * 6}k", "-g", str(FPS * 4), "-pix_fmt", "yuv420p",
                   "-x264-params", "aq-mode=3", "-passlogfile", os.path.join(build, "x264pass")]
         if SIZE_LIMIT:  # a long film with a roomy limit: one pass at a faster preset is enough
-            common[common.index("slow")] = "medium"
+            common[common.index("slow")] = "veryfast"
             subprocess.check_call(common[:-2] + ["-c:a", "copy", "-movflags", "+faststart", small])
         else:
             subprocess.check_call(common + ["-pass", "1", "-an", "-f", "null", os.devnull])

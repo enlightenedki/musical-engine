@@ -8,7 +8,8 @@ from sets2 import *
 from sets2 import _bg_stairwell
 
 NAME = "sbros_part2_final_60fps"
-SIZE_LIMIT = 240e6  # too long for the 50 MB zip of part 1: delivered as one video file under this size
+SIZE_LIMIT = 250e6  # too long for the 50 MB zip of part 1: delivered as one video file under this size
+CRF = 24  # nine minutes at part 1's CRF 18 come to about 360 MB; this lands near 200 MB without a second encode
 A, E = at, end
 
 
