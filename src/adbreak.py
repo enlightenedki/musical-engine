@@ -11,10 +11,10 @@ import numpy as np
 import skia
 
 from gfx import *
-from timeline import TL, FPS
+from timeline import TL, FPS, AD_PAUSE, BUILD
 
 AD_FILE = os.path.join(ROOT, "assets", "ad", "banner.mp4")
-ENABLED = os.path.exists(AD_FILE)
+ENABLED = os.path.exists(AD_FILE) and AD_PAUSE is not None
 PRE, POST = 0.45, 0.40  # freeze → banner starts, banner ends → film resumes
 CARD_W, CARD_Y = 1010, 960
 GOLD = "#ffc93c"
@@ -29,8 +29,8 @@ if ENABLED:
     AD_LEN = AD_FRAMES / AD_FPS
     CARD_H = int(round(CARD_W * AD_H / AD_W / 2)) * 2
     D = round((PRE + AD_LEN + POST) * FPS) / FPS
-    # just before Misha answers «Тебя зовут Миша?» — the first moment the viewer must know the answer
-    T_PAUSE = round((TL.at("b_name") - 0.10) * FPS) / FPS
+    # the edit list names the cliffhanger: the first moment the viewer must know the answer
+    T_PAUSE = round((TL.at(AD_PAUSE[0]) + AD_PAUSE[1]) * FPS) / FPS
 else:
     D, T_PAUSE, AD_LEN = 0.0, 1e9, 0.0
 
@@ -49,7 +49,7 @@ def to_film(T):
 
 
 def _raw_path():
-    return os.path.join(ROOT, "build", f"ad_{CARD_W}x{CARD_H}.rgba")
+    return os.path.join(BUILD, f"ad_{CARD_W}x{CARD_H}.rgba")
 
 
 def prepare():

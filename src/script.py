@@ -5,6 +5,7 @@ The narrator's own reading of Marina's lines is cut out and replaced by her voic
 Caption markup: `|` splits on-screen chunks, *word* = yellow accent, {word} = red accent.
 """
 N, M = "narrator", "marina"
+AD_PAUSE = ("b_name", -0.10)  # just before Misha answers «Тебя зовут Миша?»
 
 
 def V(id, clip, s, e, who, text):

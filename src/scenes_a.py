@@ -1,6 +1,8 @@
 """Shots for parts 1–5 (hook → forty houses). Each shot is pinned to a word of the voiceover."""
 from stage import *
-from stage import _bg_street, _facade, _store
+from stage import _bg_street, _store
+from shared import *
+from shared import _bg_play, _console
 
 
 # =====================================================================
@@ -44,12 +46,6 @@ def s_marina_intro(c, t, u, d):
 # =====================================================================
 # 2. THIRTY SECONDS
 # =====================================================================
-def card_row(c, y, k, v, vc, a):
-    text(c, k, 150, y, 34, "#7f93b8", "mono", "l", a=a, ls=2)
-    text(c, v, 150, y + 74, 62, vc, "black", "l", a=a)
-    line(c, 150, y + 104, 930, y + 104, "#22335a", 3, a=a)
-
-
 @shot(at("n02"), zoom=(1.0, 1.05), tr="whipR")
 def s_caller(c, t, u, d):
     ui_view(c, t, CYAN)
@@ -87,48 +83,6 @@ def s_nocallback(c, t, u, d):
     if x > 0:
         line(c, 190, 835, 190 + 700 * x, 835, RED, 14)
         text(c, "ОБРАТНЫЙ ВЫЗОВ НЕВОЗМОЖЕН", 540, 1020, 36, RED, "mono", a=255 * x)
-
-
-def _console(c):
-    vgrad(c, "#18223a", "#070a12", 300, H)
-    rr(c, 50, 290, 980, 1700, 44, "#111828", outline="#26314e", ow=6)
-    for y in range(300, H, 9):
-        line(c, 56, y, 1024, y, "#ffffff", 1, a=7)
-    for (x, y) in ((96, 336), (984, 336)):
-        circ(c, x, y, 12, "#0a0e18", outline="#26314e", ow=4)
-        line(c, x - 7, y, x + 7, y, "#26314e", 3)
-    for k in range(4):  # line keys either side of the big button
-        for sx in (104, 806):
-            y = 1250 + k * 124
-            rr(c, sx, y, 170, 84, 16, "#1a2236", outline=OUT, ow=6)
-            rr(c, sx + 8, y + 8, 154, 26, 10, "#ffffff", a=14)
-            circ(c, sx + 30, y + 42, 9, "#3ddc84" if (k == 0 and sx < 500) else "#2a3350")
-            text(c, f"Л-{k + (1 if sx < 500 else 5):02d}", sx + 104, y + 54, 30, "#5c6f98", "mono")
-    circ(c, 540, 912, 222, "#0a0e18", outline="#26314e", ow=6)
-    circ(c, 540, 912, 196, "#3a0d12", outline=OUT, ow=8)
-
-
-def finger_shot(c, t, drop, tremble=0.0):
-    """Hang-up button with Marina's finger hovering `drop` (0 far … 1 touching)."""
-    blit(c, cached("console", _console))
-    panel(c, 110, 350, 860, 230, "ЛИНИЯ 07 · ТРУБКА")
-    wave(c, 150, 505, 780, 110, t)
-    glow(c, 540, 900, 540, RED, 90 + 50 * pulse(t, 1.0))
-    press = 6 * ss(drop, 0.92, 1.0)
-    circ(c, 540, 900 + press, 178, "#d3202b", outline=OUT, ow=8)
-    circ(c, 540, 892 + press, 150, "#e8343e")
-    oval(c, 500, 820 + press, 90, 40, "#ffffff", a=46)
-    with xf(c, 540, 892 + press, 1.0, 135):  # handset icon
-        shape(c, "M -78 -22 Q -80 -52 -52 -50 L -36 -48 Q -24 -46 -26 -30 L -28 -12 Q 0 -4 28 -12 L 26 -30 Q 24 -46 36 -48 L 52 -50 Q 80 -52 78 -22 Q 78 24 0 24 Q -78 24 -78 -22 Z", "#ffffff", outline=OUT, ow=6)
-    plate(c, "СБРОС ВЫЗОВА", 540, 648, 40, "#ffffff", "#d3202b", "mono", outline=OUT, ow=6, ls=2)
-    # operator's point of view: the hand comes in from below
-    j = tremble * 3 * math.sin(t * 31)
-    ty = lerp(1180, 965, drop)
-    shadow(c, 580, ty + 10 - 60 * (1 - drop), 70, 44, 150 * drop)
-    chars.LIGHT = -1
-    with xf(c, 560 + j, ty + j, 1.5, -6):
-        chars.point_hand(c)
-    glow(c, 560, ty + 60, 220, RED, 50 * drop)
 
 
 @shot(at("n02", "в", 2), zoom=(1.0, 1.06), tr="whipD")
@@ -191,16 +145,6 @@ def s_eyes(c, t, u, d):
 # =====================================================================
 # 3. THE RULE
 # =====================================================================
-def rule_sign(c, t, t1, t2):
-    a1, a2 = pop(t - t1) if t > t1 else 0, pop(t - t2) if t > t2 else 0
-    if a1 > 0:
-        with xf(c, 540, 372, a1):
-            plate(c, "1 ГУДОК — ДА", 0, 0, 66, INK, GRN, outline=OUT, ow=7)
-    if a2 > 0:
-        with xf(c, 540, 482, a2):
-            plate(c, "2 ГУДКА — НЕТ", 0, 0, 66, "#ffffff", "#d3202b", outline=OUT, ow=7)
-
-
 @shot(T_CALL, zoom=(1.0, 1.05), tr="whipR")
 def s_rule(c, t, u, d):
     marina_shot(c, t, 1.7, 940, look=(0, 0.15), brow=-0.35)
@@ -306,38 +250,6 @@ def s_monitor2(c, t, u, d):
     y = 340 + (t * 260) % 820  # scanline
     line(c, 62, y, 1018, y, "#ffffff", 3, a=40)
     plate(c, "МОНИТОР 2 · ОРИЕНТИРОВКА", 540, 372, 28, INK, YEL, "mono", pad=16, ls=1, a=255 * ss(u, 0.15, 0.35))
-
-
-def _bg_play(c):
-    vgrad(c, "#2a2350", "#d9683a", 0, 1080)
-    glow(c, 540, 1080, 760, "#ffb060", 170)
-    rs = random.Random(4)
-    x = -30
-    while x < W:  # far blocks
-        w, h = rs.randint(150, 260), rs.randint(240, 460)
-        rr(c, x, 1080 - h, w, h, 4, "#241c38")
-        for wy in range(int(1080 - h + 30), 1050, 50):
-            for wx in range(int(x + 20), int(x + w - 30), 44):
-                if rs.random() < 0.3:
-                    rr(c, wx, wy, 20, 26, 2, "#ffd27a", a=220)
-        x += w + rs.randint(0, 24)
-    c.drawRect(skia.Rect.MakeLTRB(0, 1080, W, H), skia.Paint(Shader=skia.GradientShader.MakeLinear([(0, 1080), (0, H)], [col("#1b1528"), col("#0b0810")])))
-    for x in (250, 830):  # swing frame
-        line(c, x, 480, x - 60, 1110, "#120e1c", 22)
-        line(c, x, 480, x + 60, 1110, "#120e1c", 22)
-    line(c, 230, 480, 850, 480, "#120e1c", 24)
-    line(c, 960, 1110, 960, 420, "#120e1c", 16)  # street lamp
-    line(c, 960, 420, 890, 420, "#120e1c", 14)
-    glow(c, 890, 440, 320, "#ffe6a0", 180)
-    circ(c, 890, 432, 16, "#fff3c8")
-    shape(c, "M 120 1500 L 760 1500 L 820 1760 L 60 1760 Z", "#2a2030", outline="#120e1c", ow=8)  # sandbox
-    shape(c, "M 150 1530 L 730 1530 L 780 1730 L 100 1730 Z", "#6a5540")
-    with xf(c, 560, 1640, 1.0, -14):  # forgotten bucket
-        shape(c, "M -44 -50 L 44 -50 L 34 40 L -34 40 Z", "#c8262e", outline="#120e1c", ow=6)
-        arc(c, 0, -50, 44, 180, 180, "#120e1c", 6)
-    with xf(c, 330, 1680, 1.0, 20):  # a small sneaker
-        rr(c, -56, -22, 112, 44, 20, "#e8862e", outline="#120e1c", ow=6)
-        rr(c, 10, -22, 46, 20, 8, "#f4f1e8")
 
 
 @shot(at("n07", "в") - 0.05, zoom=(1.0, 1.06), tr="whipU")
@@ -490,28 +402,5 @@ def s_narrow(c, t, u, d):
 @shot(at("n18") - 0.03, zoom=(1.0, 1.0))
 def s_curtain(c, t, u, d):
     z = lerp(1.0, 2.7, ss(t, at("n18", "в") - 0.3, at("n18", "в") + 1.0))
-    fx, fy = 665, 885
-    c.save()
-    c.translate(540, 760)
-    c.scale(z, z)
-    c.translate(-lerp(540, fx, ss(z, 1.0, 2.7)), -lerp(760, fy + 20, ss(z, 1.0, 2.7)))
-    _facade(c)
-    x, y = 570, 800
-    rr(c, x, y, 190, 170, 6, "#2a2015", outline=OUT, ow=8)
-    c.save()
-    c.clipRect(skia.Rect.MakeXYWH(x + 4, y + 4, 182, 162))
     pull = ss(t, at("n18", "отодвигает") - 0.1, at("n18", "отодвигает") + 0.9)
-    glow(c, x + 95, y + 85, 200, "#ffb050", 130 * pull)
-    chars.LIGHT = 1
-    with xf(c, x + 120, y + 118, 0.52):  # the watcher
-        chars.robe_man(c, look=(-0.6, 0.5), mouth="flat", glint=0.9)
-    c.drawRect(skia.Rect.MakeXYWH(x + 60, y, 130, 170), P("#05060a", 120))
-    cw = lerp(182, 96, pull)
-    shape(c, ["M", x, y, "L", x + cw, y, "Q", x + cw - 26, y + 90, x + cw + 6, y + 170, "L", x, y + 170, "Z"], "#3a2f4a", outline=OUT, ow=6)
-    for k in range(1, 4):
-        line(c, x + cw * k / 4, y, x + cw * k / 4 - 8, y + 170, "#2a2238", 5)
-    c.restore()
-    rr(c, x - 8, y + 170, 206, 14, 4, "#22294a")
-    c.restore()
-    fl = (t * 3.5) % 1.0 < 0.5
-    tint(c, "#ff3b30" if fl else "#3d7bff", 26)
+    curtain_view(c, t, z, pull)

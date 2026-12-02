@@ -8,19 +8,23 @@ import skia
 
 import chars
 from gfx import *
-from timeline import TL, FPS, ENV_FPS, BEEP_LEN
+from timeline import TL, FPS, ENV_FPS, BEEP_LEN, EP, BUILD
 
 at, end = TL.at, TL.end
-ENV = np.load(os.path.join(ROOT, "build", "env.npy"))
+_env = os.path.join(BUILD, "env.npy")
+ENV = np.load(_env) if os.path.exists(_env) else np.zeros(1, np.float32)  # not there yet on the very first audio build
 RED, YEL, GRN, CYAN, INK = "#ff3b3b", "#ffd23f", "#3ddc84", "#4fd0ff", "#0b0e17"
 
 SHOTS = []
 
 
-def shot(t0, zoom=(1.0, 1.045), tr="cut", grade=None):
-    """Register a shot. tr = how we cut INTO it: cut | whipL | whipR | whipU | whipD | flash | dip | glitch."""
+def shot(t0, zoom=(1.0, 1.045), tr="cut", grade=None, loc=None):
+    """Register a shot. tr = how we cut INTO it: cut | whipL | whipR | whipU | whipD | flash | dip | glitch.
+
+    loc = where the shot is, for the ambience (episode 1 maps shot names to places in audio.py instead).
+    """
     def deco(fn):
-        SHOTS.append({"t0": t0, "fn": fn, "zoom": zoom, "tr": tr, "grade": grade, "name": fn.__name__})
+        SHOTS.append({"t0": t0, "fn": fn, "zoom": zoom, "tr": tr, "grade": grade, "name": fn.__name__, "loc": loc})
         return fn
     return deco
 
@@ -41,34 +45,66 @@ def blink(t, seed=0.0):
 
 
 # ---------- the phone line, as one consistent signal ----------
-B_ALL = sorted(x for v in TL.beeps.values() for x in v)
-T_BR0, T_BR0E = at("n02", "здесь"), end("m03") + 1.0
-T_BR1, T_BR1E = at("m29"), at("n31")
-T_GASP = at("n36", "вдох") + 0.25
-T_BUSY = at("n36", "гудки") + 0.55
-T_DEAD = T_BUSY
-while T_DEAD < end("n36") + 0.55:
-    T_DEAD += 0.7
-T_CONSOLE = at("n01", "сказать")
-T_LABEL = at("n01", "а")
-T28, T29 = at("n02", "28"), at("n02", "29")
-T_CALL = at("m03")
-T_ENDED = at("n36", "вызов")
+# Each episode fills these in; clicks of the sergeant's radio (ids k_…) are not on the phone line.
+B_ALL = sorted(x for k, v in TL.beeps.items() if not k.startswith("k_") for x in v)
+LINE_BREATH = []  # (t0, t1, amplitude, period): somebody breathing into the phone
+LINE_GASP = []  # t: a sharp breath in
+LINE_BUSY = []  # (t0, t1): busy tone
+LINE_DEAD = []  # (t0, t1): no line at all
+LINE_TALK = []  # (t0, t1): somebody speaking into the phone, the trace follows the voice
+LINE_HITS = []  # (t, amplitude): a short noise on the line — a step, a click
+if EP == "1":
+    T_BR0, T_BR0E = at("n02", "здесь"), end("m03") + 1.0
+    T_BR1, T_BR1E = at("m29"), at("n31")
+    T_GASP = at("n36", "вдох") + 0.25
+    T_BUSY = at("n36", "гудки") + 0.55
+    T_DEAD = T_BUSY
+    while T_DEAD < end("n36") + 0.55:
+        T_DEAD += 0.7
+    T_CONSOLE = at("n01", "сказать")
+    T_LABEL = at("n01", "а")
+    T28, T29 = at("n02", "28"), at("n02", "29")
+    T_CALL = at("m03")
+    T_ENDED = at("n36", "вызов")
+    LINE_BREATH += [(T_BR0, T_BR0E, 0.2, 0.78), (T_BR1, T_BR1E, 0.2, 0.78)]
+    LINE_GASP.append(T_GASP)
+    LINE_BUSY.append((T_BUSY, T_DEAD))
+    LINE_DEAD.append((T_DEAD, 1e9))
+
+    def call_seconds(t):
+        """Seconds shown on the call timer (dramatic time: it stalls at 0:29 while Marina hesitates)."""
+        if t < T28:
+            return lerp(0, 28, clamp((t - T_LABEL) / (T28 - T_LABEL)))
+        if t < T29:
+            return 28
+        if t < T_CALL:
+            return 29
+        return 30 + (min(t, T_ENDED) - T_CALL)
 
 
 def line_amp(x):
     for b in B_ALL:
         if b <= x < b + BEEP_LEN:
             return 1.0
+    for t0, t1 in LINE_DEAD:
+        if t0 <= x < t1:
+            return 0.0
+    for t0, t1 in LINE_BUSY:
+        if t0 <= x < t1 and (x - t0) % 0.7 < 0.35:
+            return 0.6
     a = 0.025
-    if T_BR0 < x < T_BR0E or T_BR1 < x < T_BR1E:
-        a += 0.2 * math.sin(math.pi * ((x / 0.78) % 1.0)) ** 2
-    if T_GASP < x < T_GASP + 0.7:
-        a += 0.55 * (x - T_GASP) / 0.7
-    if T_BUSY <= x < T_DEAD and (x - T_BUSY) % 0.7 < 0.35:
-        a = 0.6
-    if x >= T_DEAD:
-        a = 0.0
+    for t0, t1, amp, per in LINE_BREATH:
+        if t0 < x < t1:
+            a += amp * math.sin(math.pi * ((x / per) % 1.0)) ** 2
+    for g in LINE_GASP:
+        if g < x < g + 0.7:
+            a += 0.55 * (x - g) / 0.7
+    for t0, t1 in LINE_TALK:
+        if t0 <= x < t1:
+            a += 0.8 * talk(x)
+    for t0, amp in LINE_HITS:
+        if t0 <= x < t0 + 0.22:
+            a += amp * (1 - (x - t0) / 0.22)
     return a
 
 
@@ -83,17 +119,6 @@ def wave(c, x, y, w, h, t, color=CYAN, window=3.0, n=150, lw=5, a=255):
     c.drawPath(p, S(color, lw + 10, a * 0.16))
     c.drawPath(p, S(color, lw, a))
     circ(c, x + w, y + h / 2 * line_amp(base * step) * rnd(base), lw + 3, "#ffffff", a=a)
-
-
-def call_seconds(t):
-    """Seconds shown on the call timer (dramatic time: it stalls at 0:29 while Marina hesitates)."""
-    if t < T28:
-        return lerp(0, 28, clamp((t - T_LABEL) / (T28 - T_LABEL)))
-    if t < T29:
-        return 28
-    if t < T_CALL:
-        return 29
-    return 30 + (min(t, T_ENDED) - T_CALL)
 
 
 def mmss(s):

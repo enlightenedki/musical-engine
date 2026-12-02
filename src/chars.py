@@ -8,6 +8,8 @@ from gfx import *
 SKIN = "#f1c9a5"
 MOUTH = "#5a1420"
 LIGHT = -1  # side the key light comes from (-1 left, +1 right); the stage sets it before drawing
+HEADSET = True  # Marina wears her headset (the stage clears it for the shots where she has taken it off)
+ROBE = ("#5c2132", "#7c3145")  # what the man wears: cloth and lapels (the stage swaps in a coat)
 
 
 def eye(c, x, y, r, look=(0, 0), blink=0.0, iris="#5b4a3a", skin=SKIN, squint=0.0, tight=False, side=1, lash=False):
@@ -175,17 +177,22 @@ def marina(c, look=(0, 0), blink=0.0, brow=0.0, mouth="flat", mo=0.0, wide=0.0, 
         shape(c, "M -103 -18 C -112 -132 -42 -150 8 -140 C 70 -150 112 -112 103 -18 C 96 -70 62 -100 22 -106 C -18 -70 -68 -58 -103 -18 Z", hair, outline=OUT)
         shape(c, "M -72 -92 C -50 -122 -10 -130 14 -124", outline=hl, ow=7)
         shape(c, "M 40 -118 C 62 -112 78 -98 86 -80", outline=hl, ow=6)
-        # headset
-        shape(c, "M -116 -6 C -130 -182 130 -182 116 -6", outline=OUT, ow=24)
-        shape(c, "M -116 -6 C -130 -182 130 -182 116 -6", outline="#3a4050", ow=13)
-        shape(c, "M -100 -100 C -70 -150 -20 -166 20 -166", outline="#5a6274", ow=4)
-        for sgn in (-1, 1):
-            rr(c, sgn * 116 - 19, -32, 38, 82, 16, "#2b303c", outline=OUT)
-            rr(c, sgn * 116 - 9, -22, 8, 60, 4, "#4a5264")
-        circ(c, 116, -8, 5, "#4fd0ff")
-        shape(c, "M 116 44 Q 110 108 52 104", outline=OUT, ow=11)
-        shape(c, "M 116 44 Q 110 108 52 104", outline="#3a4050", ow=5)
-        oval(c, 46, 103, 14, 10, "#2b303c", outline=OUT, ow=5)
+        if HEADSET:
+            headset(c)
+
+
+def headset(c):
+    """Operator's headset with a boom microphone, in head units."""
+    shape(c, "M -116 -6 C -130 -182 130 -182 116 -6", outline=OUT, ow=24)
+    shape(c, "M -116 -6 C -130 -182 130 -182 116 -6", outline="#3a4050", ow=13)
+    shape(c, "M -100 -100 C -70 -150 -20 -166 20 -166", outline="#5a6274", ow=4)
+    for sgn in (-1, 1):
+        rr(c, sgn * 116 - 19, -32, 38, 82, 16, "#2b303c", outline=OUT)
+        rr(c, sgn * 116 - 9, -22, 8, 60, 4, "#4a5264")
+    circ(c, 116, -8, 5, "#4fd0ff")
+    shape(c, "M 116 44 Q 110 108 52 104", outline=OUT, ow=11)
+    shape(c, "M 116 44 Q 110 108 52 104", outline="#3a4050", ow=5)
+    oval(c, 46, 103, 14, 10, "#2b303c", outline=OUT, ow=5)
 
 
 def marina_arms(c, t=0.0, reach=0.0, typing=0.0):
@@ -353,16 +360,17 @@ def sergeant_back(c):
 
 
 def robe_man(c, look=(0, 0), blink=0.0, brow=0.0, mouth="smile", mo=0.0, body=True, glint=0.35, squint=0.0, tilt=0.0):
-    skin, hair, robe = "#e8c4a6", "#5d5650", "#5c2132"
+    skin, hair = "#e8c4a6", "#5d5650"
+    robe, lapel = ROBE
     if body:
         neck_torso(c, robe, skin, wide=1.04)
         shape(c, "M -62 150 L 0 330 L 62 150 Q 0 185 -62 150 Z", mixc(skin, OUT, 0.12), outline=OUT)
-        shape(c, "M -66 148 Q -150 190 -92 300 L -12 520 L 20 470 L -40 250 Z", "#7c3145", outline=OUT)
-        shape(c, "M 66 148 Q 150 190 92 300 L 26 462 L -6 420 L 40 250 Z", "#7c3145", outline=OUT)
+        shape(c, "M -66 148 Q -150 190 -92 300 L -12 520 L 20 470 L -40 250 Z", lapel, outline=OUT)
+        shape(c, "M 66 148 Q 150 190 92 300 L 26 462 L -6 420 L 40 250 Z", lapel, outline=OUT)
         for sgn in (-1, 1):
             shape(c, ["M", sgn * 120, 380, "Q", sgn * 96, 520, sgn * 126, 640], outline="#3f1522", ow=5)
-        rr(c, -196, 620, 392, 34, 12, "#7c3145", outline=OUT)
-        shape(c, "M -20 620 L -34 760 L -6 760 L 0 660 L 16 772 L 42 768 L 20 620 Z", "#7c3145", outline=OUT, ow=5)
+        rr(c, -196, 620, 392, 34, 12, lapel, outline=OUT)
+        shape(c, "M -20 620 L -34 760 L -6 760 L 0 660 L 16 772 L 42 768 L 20 620 Z", lapel, outline=OUT, ow=5)
     with _tilt(c, tilt):
         head_base(c, skin=skin)
         for sgn in (-1, 1):

@@ -13,7 +13,7 @@ import wave
 import numpy as np
 from scipy.signal import butter, fftconvolve, resample_poly, sosfiltfilt
 
-from timeline import TL, ROOT, ENV_FPS, BEEP_LEN
+from timeline import TL, ROOT, BUILD, EP, ENV_FPS, BEEP_LEN
 
 SR = 48000
 SFX_DIR = os.path.join(ROOT, "assets", "sfx")
@@ -381,6 +381,120 @@ def save(path, x):
     w.close()
 
 
+# ------------------------------------------------------------------ steps every episode's mix goes through
+def voice_edit(N, treat=None):
+    """Lay the voice segments of the edit list on one mono track. treat(item, segment) may colour a segment (same length)."""
+    clips, gains = {}, {}
+    vo = np.zeros(N + SR, np.float32)
+    for id in TL.order:
+        it = TL.items[id]
+        cn = it["clip"]
+        if cn not in clips:
+            w = wave.open(os.path.join(BUILD, f"{cn}.wav"))
+            a = np.frombuffer(w.readframes(w.getnframes()), dtype=np.int16).astype(np.float32) / 32768
+            fr = a[:len(a) // 480 * 480].reshape(-1, 480)
+            rms = np.sqrt((fr ** 2).mean(1))
+            gains[cn] = 0.11 / np.sqrt((rms[rms > rms.max() * 0.1] ** 2).mean())
+            clips[cn] = filt(a, "highpass", 70)
+        a = clips[cn]
+        seg = a[int(it["s"] * SR):min(int(it["e"] * SR), len(a))]
+        edge = [20 * np.log10(np.sqrt((s ** 2).mean()) + 1e-7) for s in (seg[:960], seg[-960:])]
+        if max(edge[0] if it["s"] > 0 else -99, edge[1]) > -32:
+            print(f"LOUD EDGE {id} {cn} {it['s']:.2f}-{it['e']:.2f} {edge[0]:.0f}/{edge[1]:.0f} dB")
+        seg = fade(seg, 0.012, 0.02) * gains[cn]
+        if treat is not None:
+            seg = treat(it, seg)
+        j = int(it["t0"] * SR)
+        vo[j:j + len(seg)] += seg
+    return vo
+
+
+def save_env(vo, L):
+    """Speech envelope for lip sync -> env.npy."""
+    nfr = int(L * ENV_FPS) + 1
+    hop = SR // ENV_FPS
+    env = np.zeros(nfr, np.float32)
+    for id in TL.order:
+        it = TL.items[id]
+        for f in range(int(it["t0"] * ENV_FPS), min(int(it["t1"] * ENV_FPS) + 1, nfr)):
+            env[f] = np.sqrt((vo[f * hop:(f + 1) * hop] ** 2).mean())
+    np.save(os.path.join(BUILD, "env.npy"), np.clip(env / 0.16, 0, 1))
+
+
+def envelope(x, att=0.02, rel=0.3):
+    e = np.sqrt(np.convolve(mono(x) ** 2, np.ones(480) / 480, mode="same"))
+    hop_ = 480
+    f = e[::hop_]
+    out = np.zeros_like(f)
+    a, r = np.exp(-hop_ / SR / att), np.exp(-hop_ / SR / rel)
+    v = 0.0
+    for i, s in enumerate(f):
+        v = a * v + (1 - a) * s if s > v else r * v + (1 - r) * s
+        out[i] = v
+    return np.interp(np.arange(len(e)), np.arange(len(f)) * hop_, out)
+
+
+def mix(voice, amb, fx, mus, N):
+    """Sum the buses; everything ducks a little under speech. -> (mix before the limiter, speech envelope 0..1)."""
+    ve = np.clip(envelope(voice.b[:N]) / 0.08, 0, 1)
+    duck = lambda depth: (1 - (1 - db(-depth)) * ve)[:, None].astype(np.float32)
+    out = voice.b[:N] + amb.b[:N] * duck(3) + fx.b[:N] * duck(5) + mus.b[:N] * duck(6)
+    return out, ve
+
+
+def finish(out, vo, ve, buses, N, src):
+    """Limiter, level report, the ad break spliced in, files written."""
+    import adbreak
+    voice, amb, fx, mus = buses
+    out = np.tanh(out * 1.05) / 1.05
+    out[-int(0.4 * SR):] *= np.linspace(1, 0, int(0.4 * SR))[:, None]
+
+    def lv(x, sel=None):
+        m = mono(x[:N])
+        if sel is not None:
+            m = m[sel]
+        return 20 * np.log10(np.sqrt((m ** 2).mean()) + 1e-9)
+
+    talking = ve > 0.5
+    print(f"score: {src}")
+    print(f"levels while speaking (dB RMS): voice {lv(voice.b, talking):.1f}  ambience {lv(amb.b, talking):.1f}  "
+          f"effects {lv(fx.b, talking):.1f}  score {lv(mus.b, talking) - 6:.1f} (ducked)")
+    print(f"levels in the pauses  (dB RMS): ambience {lv(amb.b, ~talking):.1f}  effects {lv(fx.b, ~talking):.1f}  score {lv(mus.b, ~talking):.1f}")
+    print(f"peak {np.abs(out).max():.2f}, length {len(out) / SR:.2f}s")
+    if os.environ.get("STEMS"):  # per-bus files for checking the balance
+        for name, b in (("voice", voice), ("amb", amb), ("fx", fx), ("music", mus)):
+            w = wave.open(os.path.join(BUILD, f"stem_{name}.wav"), "wb")
+            w.setnchannels(2)
+            w.setsampwidth(2)
+            w.setframerate(SR)
+            w.writeframes((np.clip(b.b[:N], -1, 1) * 32767).astype(np.int16).tobytes())
+            w.close()
+    open(os.path.join(BUILD, "sfx_used.txt"), "w").write("\n".join(sorted(LIB.used)))
+    print("recorded sounds used:", ", ".join(sorted(LIB.used)) or "none")
+    print("synthesized instead:", ", ".join(sorted(LIB.missing)) or "none")
+    save(os.path.join(BUILD, "audio_main.wav"), out)  # the film alone: loudness is measured on this
+    if adbreak.ENABLED:
+        ip = int(round(adbreak.T_PAUSE * SR))
+        head, tail = out[:ip].copy(), out[ip:].copy()
+        nf = int(0.05 * SR)
+        head[-nf:] *= np.linspace(1, 0, nf)[:, None]  # the film's sound stops with the picture
+        tail[:nf] *= np.linspace(0, 1, nf)[:, None]
+        gap = Bus(adbreak.D)
+        ad = adbreak.audio(SR)
+        ad = fade(ad * (loud(vo) * db(-3) / loud(ad)), 0.01, 0.03)  # a little under the narrator
+        gap.add(ad, adbreak.PRE)
+        tk_ = LIB.get("mouse_click")
+        if tk_ is not None:  # pause / play, as a player sounds
+            ck = fade(mono(tk_)[:int(0.1 * SR)], 0.001, 0.03)
+            gap.add(at_level(ck, -22, "peak"), 0.0)
+            gap.add(at_level(ck, -22, "peak"), adbreak.D - 0.3)
+        out = np.concatenate([head, gap.b[:int(round(adbreak.D * SR))], tail])
+        print(f"ad break at {adbreak.T_PAUSE:.2f}s, {adbreak.D:.2f}s long (banner {adbreak.AD_LEN:.2f}s, "
+              f"its sound at {20 * np.log10(loud(ad)):.1f} dB vs narrator {20 * np.log10(loud(vo)):.1f} dB)")
+    save(os.path.join(BUILD, "audio.wav"), out)
+    print(f"final length {len(out) / SR:.2f}s")
+
+
 def build():
     import adbreak
     import scenes_a  # noqa: F401  (registers the shots)
@@ -402,38 +516,12 @@ def build():
         return np.convolve(g, np.ones(k) / k, mode="same").astype(np.float32)
 
     # ---------------- voice edit
-    clips, gains = {}, {}
-    vo = np.zeros(N + SR, np.float32)
-    for id in TL.order:
-        it = TL.items[id]
-        cn = it["clip"]
-        if cn not in clips:
-            w = wave.open(os.path.join(ROOT, "build", f"{cn}.wav"))
-            a = np.frombuffer(w.readframes(w.getnframes()), dtype=np.int16).astype(np.float32) / 32768
-            fr = a[:len(a) // 480 * 480].reshape(-1, 480)
-            rms = np.sqrt((fr ** 2).mean(1))
-            gains[cn] = 0.11 / np.sqrt((rms[rms > rms.max() * 0.1] ** 2).mean())
-            clips[cn] = filt(a, "highpass", 70)
-        a = clips[cn]
-        seg = a[int(it["s"] * SR):min(int(it["e"] * SR), len(a))]
-        edge = [20 * np.log10(np.sqrt((s ** 2).mean()) + 1e-7) for s in (seg[:960], seg[-960:])]
-        if max(edge[0] if it["s"] > 0 else -99, edge[1]) > -32:
-            print(f"LOUD EDGE {id} {cn} {it['s']:.2f}-{it['e']:.2f} {edge[0]:.0f}/{edge[1]:.0f} dB")
-        seg = fade(seg, 0.012, 0.02) * gains[cn]
-        j = int(it["t0"] * SR)
-        vo[j:j + len(seg)] += seg
+    vo = voice_edit(N)
     voice.add(vo, 0)
     shout = TL.items["m35"]  # Marina's «Кричи!» rings in the room
     j0, j1 = int(shout["t0"] * SR), int(shout["t1"] * SR)
     fx.add(reverb(vo[j0:j1], "hall", wet=0.5, dry=0.0), shout["t0"], db(-3))
-    nfr = int(L * ENV_FPS) + 1
-    hop = SR // ENV_FPS
-    env = np.zeros(nfr, np.float32)
-    for id in TL.order:
-        it = TL.items[id]
-        for f in range(int(it["t0"] * ENV_FPS), min(int(it["t1"] * ENV_FPS) + 1, nfr)):
-            env[f] = np.sqrt((vo[f * hop:(f + 1) * hop] ** 2).mean())
-    np.save(os.path.join(ROOT, "build", "env.npy"), np.clip(env / 0.16, 0, 1))
+    save_env(vo, L)
 
     def bed(role, fallback, level, g, lp=None, hp=None, idx=0):
         x = get(role, fallback, idx)
@@ -737,71 +825,15 @@ def build():
     m = (m.T * g[:len(m)]).T
     mus.add(m, 0)
 
-    # ---------------- mix: everything ducks a little under speech
-    def envelope(x, att=0.02, rel=0.3):
-        e = np.sqrt(np.convolve(mono(x) ** 2, np.ones(480) / 480, mode="same"))
-        hop_ = 480
-        f = e[::hop_]
-        out = np.zeros_like(f)
-        a, r = np.exp(-hop_ / SR / att), np.exp(-hop_ / SR / rel)
-        v = 0.0
-        for i, s in enumerate(f):
-            v = a * v + (1 - a) * s if s > v else r * v + (1 - r) * s
-            out[i] = v
-        return np.interp(np.arange(len(e)), np.arange(len(f)) * hop_, out)
-
-    ve = np.clip(envelope(voice.b[:N]) / 0.08, 0, 1)
-    duck = lambda depth: (1 - (1 - db(-depth)) * ve)[:, None].astype(np.float32)
-    out = voice.b[:N] + amb.b[:N] * duck(3) + fx.b[:N] * duck(5) + mus.b[:N] * duck(6)
+    # ---------------- mix
+    out, ve = mix(voice, amb, fx, mus, N)
     out[int(T_DEAD * SR):int(at("endcard") * SR)] *= np.linspace(1, 0.15, int(at("endcard") * SR) - int(T_DEAD * SR))[:, None]  # dead air
-    out = np.tanh(out * 1.05) / 1.05
-    out[-int(0.4 * SR):] *= np.linspace(1, 0, int(0.4 * SR))[:, None]
-
-    def lv(x, sel=None):
-        m = mono(x[:N])
-        if sel is not None:
-            m = m[sel]
-        return 20 * np.log10(np.sqrt((m ** 2).mean()) + 1e-9)
-
-    talking = ve > 0.5
-    print(f"score: {src}")
-    print(f"levels while speaking (dB RMS): voice {lv(voice.b, talking):.1f}  ambience {lv(amb.b, talking):.1f}  "
-          f"effects {lv(fx.b, talking):.1f}  score {lv(mus.b, talking) - 6:.1f} (ducked)")
-    print(f"levels in the pauses  (dB RMS): ambience {lv(amb.b, ~talking):.1f}  effects {lv(fx.b, ~talking):.1f}  score {lv(mus.b, ~talking):.1f}")
-    print(f"peak {np.abs(out).max():.2f}, length {len(out) / SR:.2f}s")
-    if os.environ.get("STEMS"):  # per-bus files for checking the balance
-        for name, b in (("voice", voice), ("amb", amb), ("fx", fx), ("music", mus)):
-            w = wave.open(os.path.join(ROOT, "build", f"stem_{name}.wav"), "wb")
-            w.setnchannels(2)
-            w.setsampwidth(2)
-            w.setframerate(SR)
-            w.writeframes((np.clip(b.b[:N], -1, 1) * 32767).astype(np.int16).tobytes())
-            w.close()
-    open(os.path.join(ROOT, "build", "sfx_used.txt"), "w").write("\n".join(sorted(LIB.used)))
-    print("recorded sounds used:", ", ".join(sorted(LIB.used)) or "none")
-    print("synthesized instead:", ", ".join(sorted(LIB.missing)) or "none")
-    save(os.path.join(ROOT, "build", "audio_main.wav"), out)  # the film alone: loudness is measured on this
-    if adbreak.ENABLED:
-        ip = int(round(adbreak.T_PAUSE * SR))
-        head, tail = out[:ip].copy(), out[ip:].copy()
-        nf = int(0.05 * SR)
-        head[-nf:] *= np.linspace(1, 0, nf)[:, None]  # the film's sound stops with the picture
-        tail[:nf] *= np.linspace(0, 1, nf)[:, None]
-        gap = Bus(adbreak.D)
-        ad = adbreak.audio(SR)
-        ad = fade(ad * (loud(vo) * db(-3) / loud(ad)), 0.01, 0.03)  # a little under the narrator
-        gap.add(ad, adbreak.PRE)
-        tk_ = LIB.get("mouse_click")
-        if tk_ is not None:  # pause / play, as a player sounds
-            ck = fade(mono(tk_)[:int(0.1 * SR)], 0.001, 0.03)
-            gap.add(at_level(ck, -22, "peak"), 0.0)
-            gap.add(at_level(ck, -22, "peak"), adbreak.D - 0.3)
-        out = np.concatenate([head, gap.b[:int(round(adbreak.D * SR))], tail])
-        print(f"ad break at {adbreak.T_PAUSE:.2f}s, {adbreak.D:.2f}s long (banner {adbreak.AD_LEN:.2f}s, "
-              f"its sound at {20 * np.log10(loud(ad)):.1f} dB vs narrator {20 * np.log10(loud(vo)):.1f} dB)")
-    save(os.path.join(ROOT, "build", "audio.wav"), out)
-    print(f"final length {len(out) / SR:.2f}s")
+    finish(out, vo, ve, (voice, amb, fx, mus), N, src)
 
 
 if __name__ == "__main__":
-    build()
+    if EP == "1":
+        build()
+    else:
+        import importlib
+        importlib.import_module("audio" + EP).build()

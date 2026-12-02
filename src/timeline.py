@@ -1,12 +1,16 @@
 """Resolve the edit list into absolute times, word timings and caption cues."""
 import difflib
+import importlib
 import json
 import os
 import re
 
-from script import SEQ
-
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+EP = os.environ.get("SBROS_EP", "1")  # which episode to build: its edit list is script.py / script2.py
+_script = importlib.import_module("script" if EP == "1" else "script" + EP)
+SEQ = _script.SEQ
+AD_PAUSE = getattr(_script, "AD_PAUSE", None)  # (item id, offset): where the ad break freezes the film
+BUILD = os.path.join(ROOT, "build" if EP == "1" else "build" + EP)
 FPS = 60
 ENV_FPS = 30  # rate of the speech envelope used for lip sync
 BEEP_LEN = 0.17
@@ -38,14 +42,23 @@ def parse_chunks(text):
 
 
 def align(tokens, wh, s, e):
-    """Start time (clip-relative) for each caption token, from whisper word times."""
-    a = [norm(t) for t in tokens]
+    """Start time (clip-relative) for each caption token, from whisper word times.
+
+    A token written `28.~двадцать~восемь` is shown as «28.» and matched against the words after the tildes,
+    for when the recogniser spells a number differently from the caption.
+    """
+    keys, owner = [], []
+    for i, tok in enumerate(tokens):
+        for k in (tok.split("~")[1:] or [tok]):
+            keys.append(norm(k))
+            owner.append(i)
     b = [norm(w[2]) for w in wh]
-    times = [None] * len(a)
-    for blk in difflib.SequenceMatcher(None, a, b, autojunk=False).get_matching_blocks():
+    times = [None] * len(tokens)
+    for blk in difflib.SequenceMatcher(None, keys, b, autojunk=False).get_matching_blocks():
         for k in range(blk.size):
-            if a[blk.a + k]:
-                times[blk.a + k] = min(max(wh[blk.b + k][0], s), e)
+            i = owner[blk.a + k]
+            if keys[blk.a + k] and times[i] is None:
+                times[i] = min(max(wh[blk.b + k][0], s), e)
     known = [(i, t) for i, t in enumerate(times) if t is not None]
     for i in range(len(times)):
         if times[i] is None:
@@ -59,9 +72,9 @@ def align(tokens, wh, s, e):
 
 class Timeline:
     def __init__(self):
-        tr = json.load(open(os.path.join(ROOT, "build", "transcripts.json")))
+        tr = json.load(open(os.path.join(BUILD, "transcripts.json")))
         self.items, self.beeps, self.marks, self.caps = {}, {}, {}, []
-        self.order = []
+        self.order = []  # voice items, in playback order
         t = 0.0
         for it in SEQ:
             if it["kind"] == "gap":
@@ -72,15 +85,22 @@ class Timeline:
                 self.beeps[it["id"]] = [t + p for p in it["pattern"]]
                 t += it["pattern"][-1] + BEEP_LEN
             else:
-                s, e = it["s"], it["e"]
-                wh = [w for w in tr[it["clip"]]["words"] if s - 0.05 <= (w[0] + w[1]) / 2 <= e + 0.05]
                 chunks = parse_chunks(it["text"])
                 tokens = [w for ch in chunks for w, _ in ch]
-                wt = align(tokens, wh, s, e)
-                words = [(norm(tok), t + (x - s)) for tok, x in zip(tokens, wt)]
-                item = dict(it, t0=t, t1=t + (e - s), words=words)
+                chunks = [[(w.split("~")[0], colr) for w, colr in ch] for ch in chunks]
+                if it["kind"] == "text":  # a caption with no recording behind it: words spread evenly
+                    s, e = 0.0, it["d"]
+                    wt = [e * 0.92 * i / len(tokens) for i in range(len(tokens))]
+                else:
+                    clip = tr[it["clip"]]
+                    s = it["s"]
+                    e = it["e"] if it["e"] is not None else min(clip["dur"], clip["words"][-1][1] + 0.3)
+                    wh = [w for w in clip["words"] if s - 0.05 <= (w[0] + w[1]) / 2 <= e + 0.05]
+                    wt = align(tokens, wh, s, e)
+                    self.order.append(it["id"])
+                words = [(norm(tok.split("~")[0]), t + (x - s)) for tok, x in zip(tokens, wt)]
+                item = dict(it, s=s, e=e, t0=t, t1=t + (e - s), words=words)
                 self.items[it["id"]] = item
-                self.order.append(it["id"])
                 k = 0
                 starts, offs = [], []
                 for ch in chunks:
@@ -105,6 +125,8 @@ class Timeline:
             return it["t0"] + off
         p = norm(word)
         hits = [t for w, t in it["words"] if w == p] or [t for w, t in it["words"] if w.startswith(p)]
+        if len(hits) < n:
+            raise KeyError(f"no word «{word}» (n={n}) in {id}: {' '.join(w for w, _ in it['words'])}")
         return hits[n - 1] + off
 
     def end(self, id, off=0.0):
@@ -115,7 +137,8 @@ TL = Timeline()
 
 if __name__ == "__main__":
     print(f"total {TL.total:.2f}s, {len(TL.caps)} captions")
-    for i in TL.order:
+    for i in TL.items:
         it = TL.items[i]
         print(f"{i} {it['t0']:7.2f}-{it['t1']:7.2f} {it['who'][:1]}")
     print({k: [round(x, 2) for x in v] for k, v in TL.beeps.items()})
+    print({k: round(v, 2) for k, v in TL.marks.items()})

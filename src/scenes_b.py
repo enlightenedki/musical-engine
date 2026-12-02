@@ -1,6 +1,8 @@
 """Shots for parts 6–11 (floor and door → the cut) and the end card."""
 from stage import *
 from stage import _bg_street, _bg_tower, _bg_lift, _bg_corridor, _door_dark
+from shared import *
+from shared import _bg_metal, _door_macro, _gap_door, _bg_radio
 
 
 # =====================================================================
@@ -57,17 +59,6 @@ def floor_at(t):
     return lerp(8, 11, ss(t, T11 - 0.55, T11 - 0.05))
 
 
-def _bg_metal(c):
-    vgrad(c, "#30364a", "#0c0e14", 0, H)
-    for y in range(0, H, 7):
-        line(c, 0, y, W, y, "#ffffff", 1, a=8)
-    for x in (70, 1010):
-        line(c, x, 0, x, H, "#12141c", 8)
-    rr(c, 110, 320, 860, 800, 26, "#161a26", outline="#2a3044", ow=6)
-    for (x, y) in ((140, 350), (940, 350), (140, 1090), (940, 1090)):
-        circ(c, x, y, 9, "#0a0c12", outline="#2a3044", ow=3)
-
-
 @shot(at("n21") - 0.03, zoom=(1.0, 1.05), tr="whipR")
 def s_floors(c, t, u, d):
     blit(c, cached("bg_metal", _bg_metal))
@@ -104,29 +95,6 @@ def s_doors(c, t, u, d):
 
 
 TD = [at("n22", "первая"), at("n22", "вторая"), at("n22", "третья")]
-DOOR_COL = ("#4a3327", "#3c4438", "#4a2626")
-
-
-def _door_macro(i):
-    def f(c):
-        c.drawPaint(P(DOOR_COL[i]))
-        c.drawPaint(skia.Paint(Shader=skia.GradientShader.MakeLinear([(0, 0), (0, H)], [col("#000000", 0), col("#000000", 160)])))
-        for x in range(30, W, 46):  # wood grain
-            line(c, x + 8 * rnd(x), 0, x + 8 * rnd(x + 3), H, "#000000", 3, a=26)
-        rr(c, 90, 330, 600, 520, 10, outline=OUT, ow=8, oa=150)
-        rr(c, 104, 344, 572, 492, 6, outline="#ffffff", ow=3, oa=18)
-        rr(c, 90, 930, 600, 800, 10, outline=OUT, ow=8, oa=150)
-        rr(c, 256, 450, 280, 170, 22, "#000000", a=90)
-        rr(c, 250, 440, 280, 170, 22, "#c9a24a", outline=OUT, ow=8)
-        rr(c, 260, 450, 260, 50, 14, "#ffffff", a=46)
-        text(c, str(41 + i), 390, 574, 132, INK, "black")
-        circ(c, 390, 760, 26, "#15141a", outline="#c9a24a", ow=6)  # peephole
-        circ(c, 382, 752, 7, "#5a6a8a")
-        rr(c, 768, 600, 180, 260, 26, "#000000", a=90)
-        rr(c, 760, 590, 180, 260, 26, "#d8d2c4", outline=OUT, ow=8)
-        rr(c, 990, 0, 90, H, 0, "#16141a")  # door frame
-        line(c, 990, 0, 990, H, OUT, 8)
-    return f
 
 
 @shot(TD[0] - 0.12, zoom=(1.0, 1.04))
@@ -181,14 +149,6 @@ def s_door_open(c, t, u, d):
     shape(c, ["M", edge, 1560, "L", 940, 1560, "L", 1080, H, "L", edge - 200, H, "Z"], "#ffc070", a=60 * o)  # light across the landing
 
 
-def _gap_door(c):
-    rr(c, -40, -40, 520, H + 80, 0, "#3a1e1e", outline=OUT, ow=12)
-    grad(c, 0, 0, 474, H, "#000000", "#000000", 190, 70, horiz=True)
-    line(c, 468, 0, 468, H, "#7a4438", 5)
-    rr(c, 380, 900, 70, 150, 16, "#c9a24a", outline=OUT, ow=6)  # lock plate
-    circ(c, 415, 950, 16, "#15141a")
-
-
 @shot(at("n24") - 0.03, zoom=(1.0, 1.08))
 def s_gap_face(c, t, u, d):
     hall_bg(c)
@@ -233,9 +193,6 @@ def s_nursery(c, t, u, d):
         bed(c, t)
     motes(c, t, 12, seed=8, color="#ffe6b0", a=70, box=(0, 400, 560, 1050), speed=6)
     tint(c, "#05071a", 90 * (1 - ss(t, at("n25", "ночник") - 0.1, at("n25", "ночник") + 0.25)))
-
-
-SKIN_KID = "#f1c9a5"
 
 
 @shot(at("n25", "в", 2) - 0.05, zoom=(1.0, 1.1))
@@ -289,13 +246,6 @@ def s_nightstand(c, t, u, d):
     with xf(c, 470, 900, 2.1):
         nightstand(c, t)
     motes(c, t, 14, seed=11, color="#ffe6b0", a=80, box=(60, 300, 900, 1000), speed=6)
-
-
-def check_row(c, y, s, a, ok=True):
-    rr(c, 150, y - 62, 780, 124, 20, "#101c36", a=a, outline="#2b4a80", ow=4, oa=a)
-    circ(c, 222, y, 36, GRN if ok else RED, a=a, outline=OUT, ow=6, oa=a)
-    shape(c, ["M", 204, y, "L", 218, y + 15, "L", 242, y - 14], outline="#07260f", ow=9, oa=a)
-    text(c, s, 290, y + 18, 50, "#ffffff", "xbold", "l", a=a)
 
 
 @shot(at("n26", "шесть") - 0.05, zoom=(1.0, 1.05), tr="whipL")
@@ -384,25 +334,6 @@ def s_stairs(c, t, u, d):
         plate(c, "ЭТАЖ 10 ↓", 0, 0, 44, INK, "#c8d2e0", "mono", outline=OUT, ow=6)
 
 
-def _bg_radio(c):
-    vgrad(c, "#2a3a64", "#0a0e1a", 0, H)
-    glow(c, 540, 760, 820, "#4fd0ff", 60)
-    skin, navy = "#e9bd98", "#1c2742"
-    rr(c, 330, 1100, 620, 1000, 80, navy, outline=OUT, ow=10)  # sleeve
-    rr(c, 300, 1060, 680, 110, 30, "#27345a", outline=OUT, ow=10)
-    rr(c, 250, 700, 150, 300, 60, skin, outline=OUT, ow=10)  # thumb side of the palm
-    line(c, 350, 420, 350, 250, OUT, 30)
-    line(c, 350, 420, 350, 250, "#2a2d36", 16)
-    rr(c, 290, 400, 500, 760, 44, "#15171d", outline=OUT, ow=10)
-    rr(c, 300, 410, 480, 120, 36, "#ffffff", a=12)
-    rr(c, 330, 440, 420, 130, 14, "#2d3440", outline=OUT, ow=6)
-    for y in range(980, 1120, 34):
-        line(c, 340, y, 660, y, "#0a0b0f", 10)
-    for k in range(4):  # fingers wrapped round the right edge
-        rr(c, 700, 640 + k * 108, 170, 94, 46, skin, outline=OUT, ow=10)
-        line(c, 740, 668 + k * 108, 740, 706 + k * 108, "#b98f76", 5)
-
-
 @shot(at("n32", "гудков") - 0.05, zoom=(1.0, 1.06))
 def s_radio(c, t, u, d):
     blit(c, cached("bg_radio", _bg_radio))
@@ -446,62 +377,6 @@ def s_thinks(c, t, u, d):
                 plate(c, s, 0, 0, 58, fg, bg, outline=OUT, ow=7)
             if i:
                 poly(c, [(520, 334 + i * 104), (560, 334 + i * 104), (540, 356 + i * 104)], "#ffffff")
-
-
-DIV = [(640, -20), (600, 300), (630, 520), (560, 800), (590, 1040), (510, 1340), (540, 1600), (460, 1960)]
-
-
-def split(c, left, right):
-    pl = skia.Path()
-    pl.moveTo(-20, -20)
-    for q in DIV:
-        pl.lineTo(*q)
-    pl.lineTo(-20, 1960)
-    pl.close()
-    c.save()
-    c.clipPath(pl, True)
-    left()
-    c.restore()
-    pr = skia.Path()
-    pr.moveTo(W + 20, -20)
-    for q in DIV:
-        pr.lineTo(*q)
-    pr.lineTo(W + 20, 1960)
-    pr.close()
-    c.save()
-    c.clipPath(pr, True)
-    right()
-    c.restore()
-    pd = skia.Path()
-    pd.moveTo(*DIV[0])
-    for q in DIV[1:]:
-        pd.lineTo(*q)
-    c.drawPath(pd, S(OUT, 26))
-    c.drawPath(pd, S("#ffffff", 10))
-
-
-def _corr_side(c):
-    vgrad(c, "#2e161a", "#0c0608", 0, H)
-    for x in range(560, W + 40, 96):
-        rr(c, x, 0, 48, 1110, 0, "#000000", a=40)
-    glow(c, 760, 500, 720, RED, 46)
-    rr(c, 900, 430, 240, 680, 4, "#0c0a0d", outline=OUT, ow=8)
-    rr(c, 924, 470, 190, 280, 4, outline="#1a1418", ow=5)
-    circ(c, 928, 790, 12, "#8a7a4a", outline=OUT, ow=4)
-    c.drawRect(skia.Rect.MakeLTRB(0, 1110, W, H), P("#0a0506"))
-    line(c, 0, 1110, W, 1110, OUT, 8)
-    glow(c, 990, 1130, 200, "#ffd890", 46, ry=30)  # light from under the storage-room door
-
-
-def corridor_side(c, t, turn):
-    blit(c, cached("corr_side", _corr_side))
-    chars.LIGHT = -1
-
-    def fig(cv):
-        with xf(cv, 730 + 14 * turn, 690, 1.15):
-            chars.robe_man(cv, look=(lerp(-0.6, 1.0, turn), 0.1), mouth="flat", squint=0.4, glint=0.8, brow=0.4 * turn, tilt=5 * turn)
-
-    lit(c, record(fig), side_light("corr", 540, W, "#ffd0b0", "#4a2a30"), rim=(-10, -2, RED, 0.45))
 
 
 @shot(at("n33") - 0.03, zoom=(1.0, 1.04), tr="flash")
