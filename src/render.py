@@ -316,6 +316,7 @@ def main():
     ap.add_argument("--scale", type=float, default=0.25)
     ap.add_argument("--bench", action="store_true")
     ap.add_argument("--workers", type=int, default=2)
+    ap.add_argument("--mux", action="store_true", help="keep the rendered picture, only lay the current build/audio.wav under it")
     a = ap.parse_args()
     build = os.path.join(ROOT, "build")
     if a.range:
@@ -354,9 +355,10 @@ def main():
     n = int(TL.total * FPS)
     cuts = [n * k // a.workers for k in range(a.workers + 1)]
     parts = [os.path.join(build, f"part{k}.mp4") for k in range(a.workers)]
-    procs = [subprocess.Popen([sys.executable, __file__, "--range", str(cuts[k]), str(cuts[k + 1]), parts[k]]) for k in range(a.workers)]
-    if any(p.wait() for p in procs):
-        sys.exit("render worker failed")
+    if not a.mux:
+        procs = [subprocess.Popen([sys.executable, __file__, "--range", str(cuts[k]), str(cuts[k + 1]), parts[k]]) for k in range(a.workers)]
+        if any(p.wait() for p in procs):
+            sys.exit("render worker failed")
     lst = os.path.join(build, "parts.txt")
     open(lst, "w").write("".join(f"file '{p}'\n" for p in parts))
     os.makedirs(os.path.join(ROOT, "out"), exist_ok=True)

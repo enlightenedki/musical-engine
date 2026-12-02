@@ -474,12 +474,12 @@ def build():
     amb.add(x[:N], 0)
 
     # ---------------- cuts
-    whoosh_n = max(len(LIB.names("whoosh")), 1)
+    swooshes = [n for n in LIB.names("whoosh") if n != "whoosh_3"]
     k = 0
     for s in SHOTS:
         tr, tc = s["tr"], s["t0"]
         if tr.startswith("whip"):
-            w = get("whoosh", lambda: syn_whoosh(0.45, k % 2 == 0), k % whoosh_n)
+            w = LIB.get(swooshes[k % len(swooshes)]) if swooshes else syn_whoosh(0.45, k % 2 == 0)
             w = fade(w[:int(0.9 * SR)], 0.01, 0.2)
             fx.add(at_level(w, -27), tc - 0.14, pan={"L": -0.4, "R": 0.4}.get(tr[4], 0.0))
             k += 1
@@ -597,9 +597,13 @@ def build():
     fx.add(x, s0, 1.0, pan=0.5 * np.sin(2 * np.pi * tt(d) / 9.0).astype(np.float32))
     cp = LIB.get("car_pass")
     if cp is not None:
-        fx.add(at_level(fade(mono(cp)[:int(5 * SR)], 0.3, 1.0), -29), shot["s_patrol"]["t0"] - 0.2,
-               pan=np.linspace(-0.6, 0.5, int(5 * SR)).astype(np.float32))
-        fx.add(at_level(fade(mono(cp)[:int(4 * SR)], 0.3, 1.5), -31), at("n33", "наряд"), pan=np.linspace(-0.2, -0.8, int(4 * SR)).astype(np.float32))
+        m_ = mono(cp)
+        cs = np.cumsum(np.concatenate([[0.0], m_.astype(np.float64) ** 2]))
+        pk = int(np.argmax(cs[SR // 2:] - cs[:-SR // 2])) + SR // 4  # where the car is closest
+        a = m_[max(pk - int(2.5 * SR), 0):pk + int(2.5 * SR)]  # approach and pass
+        b = m_[pk:pk + int(4 * SR)]  # driving away
+        fx.add(at_level(fade(a, 0.3, 1.0), -29), shot["s_patrol"]["t0"] - 0.2, pan=np.linspace(-0.6, 0.5, len(a)).astype(np.float32))
+        fx.add(at_level(fade(b, 0.2, 1.5), -31), at("n33", "наряд"), pan=np.linspace(-0.2, -0.8, len(b)).astype(np.float32))
     fx.add(at_level(reverb(boom(2.2, 42), "big", wet=0.3), -22), at("n18", "в", 1) - 0.1)
     if os.path.exists(os.path.join(SFX_DIR, "car_idle.wav")):
         ci = _decode(os.path.join(SFX_DIR, "car_idle.wav"))
@@ -641,7 +645,7 @@ def build():
     heart(T_BR1, at("n31"), -25, 70)
     for k in range(int(at("n31") - at("m29"))):  # the call timer still counting
         fx.add(at_level(tk[k % len(tk)], -27, "peak"), at("m29") + k + 0.3, float(g_ops[int((at("m29") + k + 0.3) * SR)]))
-    fx.add(at_level(reverb(get("impact_low", boom, 2), "big", wet=0.35), -21), at("b_misha") + BEEP_LEN + 0.12)
+    fx.add(at_level(reverb(get("impact_low", boom, 0), "big", wet=0.35), -21), at("b_misha") + BEEP_LEN + 0.12)
 
     # ---------------- 9. a minute ago: boots past the door
     t9 = at("n31", "сержант")

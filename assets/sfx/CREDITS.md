@@ -23,7 +23,6 @@ Sources are listed for reference. `manifest.json` has the download links and not
 | `heartbeat.wav` | Human heart rate.flac | Wilfredor | CC0 | https://commons.wikimedia.org/wiki/File%3AHuman_heart_rate.flac |
 | `impact_low_1.wav` | sci-fi-sounds/lowFrequency_explosion_000.ogg | Kenney Vleugels (Kenney.nl) | CC0 | https://kenney.nl/assets/sci-fi-sounds |
 | `impact_low_2.wav` | sci-fi-sounds/lowFrequency_explosion_001.ogg | Kenney Vleugels (Kenney.nl) | CC0 | https://kenney.nl/assets/sci-fi-sounds |
-| `impact_low_3.wav` | impact-sounds/impactSoft_heavy_003.ogg | Kenney Vleugels (Kenney.nl) | CC0 | https://kenney.nl/assets/impact-sounds |
 | `keyboard_typing.wav` | Keyboard Soundpack #1 [Typing and Single Keystrokes] (unicae_games_keyboard_soundpack_1_0.zip) | unicaegames | CC0 | https://opengameart.org/content/keyboard-soundpack-1-typing-and-single-keystrokes |
 | `light_switch.wav` | Light Switch Turn On And Off SFX (lightswitch_1.zip) | FunnyDude | CC0 | https://opengameart.org/content/light-switch-turn-on-and-off-sfx-0 |
 | `lock_turn.wav` | Door Lock Sounds (DoorLockSounds.zip) | Cough-E | CC0 | https://opengameart.org/content/door-lock-sounds |
@@ -42,6 +41,5 @@ Sources are listed for reference. `manifest.json` has the download links and not
 | `ui_blip_5.wav` | interface-sounds/select_004.ogg | Kenney Vleugels (Kenney.nl) | CC0 | https://kenney.nl/assets/interface-sounds |
 | `whoosh_1.wav` | Wind, hit, time morph (qubodup-timehitwind.zip) | qubodup | CC0 | https://opengameart.org/content/wind-hit-time-morph |
 | `whoosh_2.wav` | Wind, hit, time morph (qubodup-timehitwind.zip) | qubodup | CC0 | https://opengameart.org/content/wind-hit-time-morph |
-| `whoosh_3.wav` | Wind, hit, time morph (qubodup-timehitwind.zip) | qubodup | CC0 | https://opengameart.org/content/wind-hit-time-morph |
 | `whoosh_4.wav` | Fantasy Sound Effects (Tinysized SFX) (tinysized.zip) | Vehicle | CC0 | https://opengameart.org/content/fantasy-sound-effects-tinysized-sfx |
 | `whoosh_5.wav` | Wind, hit, time morph (qubodup-timehitwind.zip) | qubodup | CC0 | https://opengameart.org/content/wind-hit-time-morph |

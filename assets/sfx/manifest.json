@@ -414,29 +414,6 @@
   "notes": "Deep low-frequency boom, 1 s."
  },
  {
-  "role": "impact_low_3",
-  "file": "impact_low_3.wav",
-  "duration_s": 0.54,
-  "channels": 1,
-  "title": "impact-sounds/impactSoft_heavy_003.ogg",
-  "source_page": "https://kenney.nl/assets/impact-sounds",
-  "download_url": "https://kenney.nl/assets/impact-sounds (Download button -> zip, file Audio/impactSoft_heavy_003.ogg)",
-  "author": "Kenney Vleugels (Kenney.nl)",
-  "license": "Creative Commons Zero, CC0 (Kenney License.txt: http://creativecommons.org/publicdomain/zero/1.0/)",
-  "confidence": "medium",
-  "analysis": {
-   "duration_s": 0.54,
-   "peak_dbfs": -3.0,
-   "rms_dbfs": -18.4,
-   "centroid_hz": 65,
-   "onsets": 0,
-   "period_s": 0.0,
-   "median_onset_gap_s": 0.0,
-   "lufs_integrated": -22.9
-  },
-  "notes": "Heavy soft-body thud, very low centroid (~65 Hz)."
- },
- {
   "role": "keyboard_typing",
   "file": "keyboard_typing.wav",
   "duration_s": 9.0,
@@ -875,29 +852,6 @@
    "lufs_integrated": -23.2
   },
   "notes": "Swosh with immediate attack, 0.59 s."
- },
- {
-  "role": "whoosh_3",
-  "file": "whoosh_3.wav",
-  "duration_s": 0.96,
-  "channels": 1,
-  "title": "Wind, hit, time morph (qubodup-timehitwind.zip)",
-  "source_page": "https://opengameart.org/content/wind-hit-time-morph",
-  "download_url": "https://opengameart.org/sites/default/files/qubodup-timehitwind.zip",
-  "author": "qubodup",
-  "license": "CC0",
-  "confidence": "medium",
-  "analysis": {
-   "duration_s": 0.96,
-   "peak_dbfs": -3.0,
-   "rms_dbfs": -19.9,
-   "centroid_hz": 2048,
-   "onsets": 0,
-   "period_s": 0.0,
-   "median_onset_gap_s": 0.0,
-   "lufs_integrated": -21.0
-  },
-  "notes": "'slomo' swell: slowly rising air sweep peaking at the end, 0.97 s (reverse-whoosh character)."
  },
  {
   "role": "whoosh_4",
