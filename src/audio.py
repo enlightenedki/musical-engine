@@ -13,7 +13,7 @@ import wave
 import numpy as np
 from scipy.signal import butter, fftconvolve, resample_poly, sosfiltfilt
 
-from timeline import TL, ROOT, FPS, BEEP_LEN
+from timeline import TL, ROOT, ENV_FPS, BEEP_LEN
 
 SR = 48000
 SFX_DIR = os.path.join(ROOT, "assets", "sfx")
@@ -372,7 +372,17 @@ def location(name):
     return "ops"
 
 
+def save(path, x):
+    w = wave.open(path, "wb")
+    w.setnchannels(2)
+    w.setsampwidth(2)
+    w.setframerate(SR)
+    w.writeframes((np.clip(x, -1, 1) * 32767).astype(np.int16).tobytes())
+    w.close()
+
+
 def build():
+    import adbreak
     import scenes_a  # noqa: F401  (registers the shots)
     import scenes_b  # noqa: F401  (… and sorts them)
     from stage import SHOTS, T_CONSOLE, T_LABEL, T_CALL, T_ENDED, T_BR0, T_BR0E, T_BR1, T_BR1E, T_GASP, T_BUSY, T_DEAD, T28, T29
@@ -416,12 +426,12 @@ def build():
     shout = TL.items["m35"]  # Marina's «Кричи!» rings in the room
     j0, j1 = int(shout["t0"] * SR), int(shout["t1"] * SR)
     fx.add(reverb(vo[j0:j1], "hall", wet=0.5, dry=0.0), shout["t0"], db(-3))
-    nfr = int(L * FPS) + 1
-    hop = SR // FPS
+    nfr = int(L * ENV_FPS) + 1
+    hop = SR // ENV_FPS
     env = np.zeros(nfr, np.float32)
     for id in TL.order:
         it = TL.items[id]
-        for f in range(int(it["t0"] * FPS), min(int(it["t1"] * FPS) + 1, nfr)):
+        for f in range(int(it["t0"] * ENV_FPS), min(int(it["t1"] * ENV_FPS) + 1, nfr)):
             env[f] = np.sqrt((vo[f * hop:(f + 1) * hop] ** 2).mean())
     np.save(os.path.join(ROOT, "build", "env.npy"), np.clip(env / 0.16, 0, 1))
 
@@ -770,12 +780,27 @@ def build():
     open(os.path.join(ROOT, "build", "sfx_used.txt"), "w").write("\n".join(sorted(LIB.used)))
     print("recorded sounds used:", ", ".join(sorted(LIB.used)) or "none")
     print("synthesized instead:", ", ".join(sorted(LIB.missing)) or "none")
-    w = wave.open(os.path.join(ROOT, "build", "audio.wav"), "wb")
-    w.setnchannels(2)
-    w.setsampwidth(2)
-    w.setframerate(SR)
-    w.writeframes((np.clip(out, -1, 1) * 32767).astype(np.int16).tobytes())
-    w.close()
+    save(os.path.join(ROOT, "build", "audio_main.wav"), out)  # the film alone: loudness is measured on this
+    if adbreak.ENABLED:
+        ip = int(round(adbreak.T_PAUSE * SR))
+        head, tail = out[:ip].copy(), out[ip:].copy()
+        nf = int(0.05 * SR)
+        head[-nf:] *= np.linspace(1, 0, nf)[:, None]  # the film's sound stops with the picture
+        tail[:nf] *= np.linspace(0, 1, nf)[:, None]
+        gap = Bus(adbreak.D)
+        ad = adbreak.audio(SR)
+        ad = fade(ad * (loud(vo) * db(-3) / loud(ad)), 0.01, 0.03)  # a little under the narrator
+        gap.add(ad, adbreak.PRE)
+        tk_ = LIB.get("mouse_click")
+        if tk_ is not None:  # pause / play, as a player sounds
+            ck = fade(mono(tk_)[:int(0.1 * SR)], 0.001, 0.03)
+            gap.add(at_level(ck, -22, "peak"), 0.0)
+            gap.add(at_level(ck, -22, "peak"), adbreak.D - 0.3)
+        out = np.concatenate([head, gap.b[:int(round(adbreak.D * SR))], tail])
+        print(f"ad break at {adbreak.T_PAUSE:.2f}s, {adbreak.D:.2f}s long (banner {adbreak.AD_LEN:.2f}s, "
+              f"its sound at {20 * np.log10(loud(ad)):.1f} dB vs narrator {20 * np.log10(loud(vo)):.1f} dB)")
+    save(os.path.join(ROOT, "build", "audio.wav"), out)
+    print(f"final length {len(out) / SR:.2f}s")
 
 
 if __name__ == "__main__":

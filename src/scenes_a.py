@@ -370,7 +370,7 @@ def s_marina_name(c, t, u, d):
         plate(c, "МИША?", 0, 150, 40, INK, YEL, outline=OUT, ow=6)
 
 
-@shot(at("b_name") - 0.25, zoom=(1.0, 1.07))
+@shot(at("b_name") - 0.45, zoom=(1.0, 1.07))
 def s_boy_name(c, t, u, d):
     boy_shot(c, t, beeps=TL.beeps["b_name"], look=(0, 0.3), wide=0.85)
     legend(c)

@@ -8,7 +8,7 @@ import skia
 
 import chars
 from gfx import *
-from timeline import TL, FPS, BEEP_LEN
+from timeline import TL, FPS, ENV_FPS, BEEP_LEN
 
 at, end = TL.at, TL.end
 ENV = np.load(os.path.join(ROOT, "build", "env.npy"))
@@ -26,10 +26,13 @@ def shot(t0, zoom=(1.0, 1.045), tr="cut", grade=None):
 
 
 def talk(t):
-    i = int(t * FPS)
-    if i < 0 or i >= len(ENV):
+    x = t * ENV_FPS
+    i = int(x)
+    if i < 1 or i + 1 >= len(ENV):
         return 0.0
-    return float(clamp(0.55 * ENV[i] + 0.45 * ENV[max(i - 1, 0)]))
+    fr = x - i  # interpolate so the mouth moves on every frame, not every other one
+    cur, prev = ENV[i] * (1 - fr) + ENV[i + 1] * fr, ENV[i - 1] * (1 - fr) + ENV[i] * fr
+    return float(clamp(0.55 * cur + 0.45 * prev))
 
 
 def blink(t, seed=0.0):

@@ -7,7 +7,8 @@ import re
 from script import SEQ
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-FPS = 30
+FPS = 60
+ENV_FPS = 30  # rate of the speech envelope used for lip sync
 BEEP_LEN = 0.17
 
 

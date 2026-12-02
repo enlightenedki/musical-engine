@@ -413,16 +413,13 @@ def motes(c, t, n=26, seed=0.0, color="#ffffff", a=90, box=(0, 300, W, 1500), sp
         c.drawCircle(x, y, lerp(size[0], size[1], r3), P(color, a * tw_))
 
 
-def grain_images(n=4):
-    """Full-size film grain (2 px cells) so it can be blitted 1:1."""
+def dither_image():
+    """Static fine noise (2 px cells): enough to hide banding in the dark gradients, nearly free to encode."""
     rng = np.random.default_rng(3)
-    out = []
-    for _ in range(n):
-        g = rng.integers(0, 255, (H // 2, W // 2), dtype=np.uint8)
-        g = np.repeat(np.repeat(g, 2, axis=0), 2, axis=1)
-        arr = np.zeros((H, W, 4), np.uint8)
-        v = np.where(g > 127, 255, 0).astype(np.uint8)
-        arr[..., 0] = arr[..., 1] = arr[..., 2] = v
-        arr[..., 3] = (np.abs(g.astype(np.int16) - 127) * 0.075).astype(np.uint8)
-        out.append(skia.Image.fromarray(arr, colorType=skia.kRGBA_8888_ColorType, alphaType=skia.kUnpremul_AlphaType))
-    return out
+    g = rng.integers(0, 255, (H // 2, W // 2), dtype=np.uint8)
+    g = np.repeat(np.repeat(g, 2, axis=0), 2, axis=1)
+    arr = np.zeros((H, W, 4), np.uint8)
+    v = np.where(g > 127, 255, 0).astype(np.uint8)
+    arr[..., 0] = arr[..., 1] = arr[..., 2] = v
+    arr[..., 3] = (np.abs(g.astype(np.int16) - 127) * 0.05).astype(np.uint8)
+    return skia.Image.fromarray(arr, colorType=skia.kRGBA_8888_ColorType, alphaType=skia.kUnpremul_AlphaType)

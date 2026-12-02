@@ -1,8 +1,9 @@
 """Frame compositor and encoder.
 
-  python src/render.py                    # full video -> out/sbros_part1.mp4
-  python src/render.py --sheet DIR        # one still per shot, for review
-  python src/render.py --still 12.5,40    # single frames to build/still_*.png
+  python src/render.py                    # full video -> out/sbros_part1_60fps_hq.mp4, plus a zip that fits the upload limit
+  python src/render.py --mux              # keep the rendered picture, redo sound, small encode and zip
+  python src/render.py --sheet DIR        # one still per shot, for review (film time)
+  python src/render.py --still 12.5,40    # single frames to build/still_*.jpg (output time, so the ad break is included)
   python src/render.py --bench            # per-shot render cost
 
 Each frame: shot → scene surface (identity transform, so cached sprites blit 1:1) → camera (zoom, drift,
@@ -14,8 +15,11 @@ import os
 import subprocess
 import sys
 import time
+import zipfile
 
 import skia
+
+import adbreak
 
 import scenes_a  # noqa: F401  (registers the shots)
 import scenes_b  # noqa: F401
@@ -32,7 +36,9 @@ WHIP_PRE, WHIP_POST = 0.10, 0.14
 
 _A, _B, _SCR = skia.Surface(W, H), skia.Surface(W, H), skia.Surface(W, H)
 _Q1, _Q2 = skia.Surface(W // 4, H // 4), skia.Surface(W // 4, H // 4)
-GRAIN = grain_images()
+DITHER = dither_image()
+NAME = "sbros_part1_60fps"
+ZIP_LIMIT = 49.0e6  # bytes; the chat accepts files up to 50 MB
 
 
 def _matrix(sat=1.0, con=1.0, gain=(1, 1, 1), lift=(0, 0, 0)):
@@ -221,7 +227,8 @@ def draw_caption(c, t):
 
 
 # ---------------------------------------------------------------- frame
-def draw_frame(c, t, f=0):
+def draw_frame(c, t):
+    """One frame of the film at film time t."""
     i = shot_index(t)
     sh = SHOTS[i]
     u = t - sh["t0"]
@@ -253,16 +260,16 @@ def draw_frame(c, t, f=0):
     # --- grade
     c.drawImage(c.getSurface().makeImageSnapshot(), 0, 0, NEAREST, skia.Paint(ColorFilter=GRADES[sh["grade"]], BlendMode=skia.BlendMode.kSrc))
     blit(c, cached("vignette", _vignette))
-    blit(c, GRAIN[(f // 2) % len(GRAIN)])
+    blit(c, DITHER)
     # --- cut effects
     tr = sh["tr"]
     if tr == "flash" and u < 0.4:
         c.drawPaint(P("#ffffff", 150 * math.exp(-u / 0.08)))
     if tr == "glitch" and u < 0.22:
-        glitch(c, 1 - u / 0.22, f * 1.7)
+        glitch(c, 1 - u / 0.22, int(t * 30) * 1.7)
     nxt = SHOTS[i + 1] if i + 1 < len(SHOTS) else None
     if nxt and nxt["tr"] == "glitch" and sh["t1"] - t < 0.07:
-        glitch(c, 0.7, f * 1.7)
+        glitch(c, 0.7, int(t * 30) * 1.7)
     din = 0.16 if i == 0 else 0.35  # the very first image has to be there at once
     if tr == "dip" and u < din:
         c.drawPaint(P("#000000", 255 * (1 - ss(u, 0.0, din))))
@@ -276,16 +283,42 @@ def draw_frame(c, t, f=0):
     draw_caption(c, t)
 
 
+_FRZ = {}
+
+
+def frozen():
+    """The film frame the break pauses on: as it was, and blurred and darkened to sit behind the banner."""
+    if not _FRZ:
+        s = skia.Surface(W, H)
+        draw_frame(s.getCanvas(), adbreak.T_PAUSE)
+        img = s.makeImageSnapshot()
+        s2 = skia.Surface(W, H)
+        cv = s2.getCanvas()
+        cv.drawImage(blur_image(img, 13), 0, 0)
+        cv.drawPaint(P("#04050a", 168))
+        _FRZ["img"], _FRZ["dim"] = img, s2.makeImageSnapshot()
+    return _FRZ["img"], _FRZ["dim"]
+
+
+def draw_output(c, T):
+    """One frame of the finished video at output time T (film + ad break)."""
+    t, b = adbreak.to_film(T)
+    if b is None:
+        draw_frame(c, t)
+    else:
+        adbreak.draw(c, b, *frozen())
+
+
 def frame_bytes(surface, f):
-    draw_frame(surface.getCanvas(), f / FPS, f)
+    draw_output(surface.getCanvas(), f / FPS)
     return surface.makeImageSnapshot().toarray(colorType=skia.kRGBA_8888_ColorType).tobytes()
 
 
 def render_range(f0, f1, out):
     surface = skia.Surface(W, H)
     ff = subprocess.Popen(["ffmpeg", "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "rgba", "-s", f"{W}x{H}", "-r", str(FPS),
-                           "-i", "-", "-c:v", "libx264", "-preset", "fast", "-crf", "19", "-maxrate", "7M", "-bufsize", "14M",
-                           "-pix_fmt", "yuv420p", "-threads", "1", out], stdin=subprocess.PIPE)
+                           "-i", "-", "-c:v", "libx264", "-preset", "fast", "-crf", "18", "-maxrate", "7500k", "-bufsize", "15M",
+                           "-g", str(FPS * 2), "-pix_fmt", "yuv420p", "-threads", "1", out], stdin=subprocess.PIPE)
     t0 = time.time()
     for f in range(f0, f1):
         ff.stdin.write(frame_bytes(surface, f))
@@ -296,9 +329,9 @@ def render_range(f0, f1, out):
         sys.exit("ffmpeg failed")
 
 
-def still(t, path, scale=1.0):
+def still(t, path, scale=1.0, film=False):
     surface = skia.Surface(W, H)
-    draw_frame(surface.getCanvas(), t, int(t * FPS))
+    (draw_frame if film else draw_output)(surface.getCanvas(), t)
     img = surface.makeImageSnapshot()
     if scale != 1.0:
         s2 = skia.Surface(int(W * scale), int(H * scale))
@@ -332,7 +365,7 @@ def main():
         for i, s in enumerate(SHOTS):
             t = s["t0"] + (s["t1"] - s["t0"]) * a.at
             try:
-                still(t, os.path.join(a.sheet, f"{i:02d}_{s['name']}.jpg"), a.scale)
+                still(t, os.path.join(a.sheet, f"{i:02d}_{s['name']}.jpg"), a.scale, film=True)
             except Exception:
                 bad += 1
                 print("FAILED", s["name"], traceback.format_exc().strip().splitlines()[-3:], flush=True)
@@ -343,16 +376,17 @@ def main():
         tot = 0.0
         for i, s in enumerate(SHOTS):
             ts = [s["t0"] + (s["t1"] - s["t0"]) * k for k in (0.3, 0.5, 0.7, 0.9)]
-            draw_frame(surface.getCanvas(), ts[0], 0)
+            draw_frame(surface.getCanvas(), ts[0])
             t0 = time.time()
             for x in ts[1:]:
-                draw_frame(surface.getCanvas(), x, 0)
+                draw_frame(surface.getCanvas(), x)
             ms = (time.time() - t0) / 3 * 1000
             tot += ms * (s["t1"] - s["t0"]) * FPS
             print(f"{s['name']:18s} {ms:6.0f} ms")
         print(f"estimated draw time, one worker: {tot / 1000 / 60:.1f} min")
         return
-    n = int(TL.total * FPS)
+    adbreak.prepare()
+    n = int(round(adbreak.total() * FPS))
     cuts = [n * k // a.workers for k in range(a.workers + 1)]
     parts = [os.path.join(build, f"part{k}.mp4") for k in range(a.workers)]
     if not a.mux:
@@ -361,16 +395,42 @@ def main():
             sys.exit("render worker failed")
     lst = os.path.join(build, "parts.txt")
     open(lst, "w").write("".join(f"file '{p}'\n" for p in parts))
-    os.makedirs(os.path.join(ROOT, "out"), exist_ok=True)
-    out = os.path.join(ROOT, "out", "sbros_part1.mp4")
+    out_dir = os.path.join(ROOT, "out")
+    os.makedirs(out_dir, exist_ok=True)
+    hq = os.path.join(out_dir, NAME + "_hq.mp4")
     wav = os.path.join(build, "audio.wav")
-    # normalise to -14 LUFS with a measured static gain (keeps the mix dynamics intact)
-    rep = subprocess.run(["ffmpeg", "-hide_banner", "-nostats", "-i", wav, "-af", "ebur128", "-f", "null", "-"], capture_output=True, text=True).stderr
+    # static gain to -14 LUFS, measured on the film without the ad so the banner does not move the film's level
+    rep = subprocess.run(["ffmpeg", "-hide_banner", "-nostats", "-i", os.path.join(build, "audio_main.wav"), "-af", "ebur128", "-f", "null", "-"],
+                         capture_output=True, text=True).stderr
     lufs = float(rep.rsplit("I:", 1)[1].split("LUFS")[0])
+    af = f"volume={-14 - lufs:.2f}dB,alimiter=limit=0.84:level=disabled"
     subprocess.check_call(["ffmpeg", "-v", "error", "-y", "-f", "concat", "-safe", "0", "-i", lst, "-i", wav,
-                           "-c:v", "copy", "-af", f"volume={-14 - lufs:.2f}dB,alimiter=limit=0.84:level=disabled", "-ar", "48000", "-c:a", "aac", "-b:a", "192k",
-                           "-movflags", "+faststart", "-shortest", out])
-    print("wrote", out)
+                           "-c:v", "copy", "-af", af, "-ar", "48000", "-c:a", "aac", "-b:a", "192k",
+                           "-movflags", "+faststart", "-shortest", hq])
+    print("wrote", hq, f"{os.path.getsize(hq) / 1e6:.0f} MB")
+    deliver(hq, out_dir, build)
+
+
+def deliver(hq, out_dir, build):
+    """A second encode small enough to send as a zip: two-pass H.264 sized to ZIP_LIMIT."""
+    dur = float(subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", hq],
+                               capture_output=True, text=True).stdout)
+    small, zpath = os.path.join(build, NAME + ".mp4"), os.path.join(out_dir, NAME + ".zip")
+    if os.path.getsize(hq) <= ZIP_LIMIT - 4096:
+        small = hq  # the full-quality file already fits
+    else:
+        akbps = 128
+        vkbps = int((ZIP_LIMIT * 8 / dur) / 1000 - akbps - 14)  # 14 kbit/s for container overhead
+        common = ["ffmpeg", "-v", "error", "-y", "-i", hq, "-c:v", "libx264", "-preset", "slow", "-tune", "animation", "-b:v", f"{vkbps}k",
+                  "-maxrate", f"{vkbps * 3}k", "-bufsize", f"{vkbps * 6}k", "-g", str(FPS * 4), "-pix_fmt", "yuv420p",
+                  "-x264-params", "aq-mode=3", "-passlogfile", os.path.join(build, "x264pass")]
+        subprocess.check_call(common + ["-pass", "1", "-an", "-f", "null", os.devnull])
+        subprocess.check_call(common + ["-pass", "2", "-c:a", "aac", "-b:a", f"{akbps}k", "-movflags", "+faststart", small])
+    with zipfile.ZipFile(zpath, "w", zipfile.ZIP_STORED) as z:
+        z.write(small, NAME + ".mp4")
+    print("wrote", zpath, f"{os.path.getsize(zpath) / 1e6:.1f} MB (video {os.path.getsize(small) / 1e6:.1f} MB)")
+    if os.path.getsize(zpath) > 50e6:
+        sys.exit("zip is over 50 MB")
 
 
 if __name__ == "__main__":
