@@ -81,13 +81,15 @@ class Timeline:
                 self.items[it["id"]] = item
                 self.order.append(it["id"])
                 k = 0
-                starts = []
+                starts, offs = [], []
                 for ch in chunks:
                     starts.append(max(t, words[k][1] - 0.06))
+                    offs.append(k)
                     k += len(ch)
                 for i, ch in enumerate(chunks):
                     c1 = starts[i + 1] if i + 1 < len(chunks) else item["t1"] + 0.12
-                    self.caps.append({"t0": starts[i], "t1": c1, "words": ch, "who": it["who"]})
+                    wt = [w[1] for w in words[offs[i]:offs[i] + len(ch)]]  # when each word is spoken
+                    self.caps.append({"t0": starts[i], "t1": c1, "words": ch, "who": it["who"], "wt": wt})
                 t = item["t1"]
         self.total = t
 
